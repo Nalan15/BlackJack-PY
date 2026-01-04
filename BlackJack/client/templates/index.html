@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Black Jack Multiplayer</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="container">
+    <h1>♠ ♥ Black Jack Multiplayer ♦ ♣</h1>
+    <p>Inserisci il tuo nome per entrare nella partita</p>
+    <input id="name" placeholder="Il tuo nome" autofocus>
+    <br>
+    <button onclick="start()">Entra nella partita</button>
+  </div>
+
+  <script>
+    function start() {
+      const name = document.getElementById("name").value.trim();
+      if (!name) return alert("Inserisci un nome!");
+      localStorage.setItem("playerName", name);
+      window.location.href = "/game";
+    }
+
+    document.getElementById("name").addEventListener("keypress", (e) => {
+      if (e.key === "Enter") start();
+    });
+  </script>
+</body>
+</html>

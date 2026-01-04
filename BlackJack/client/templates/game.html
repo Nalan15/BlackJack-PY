@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Black Jack - Partita</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="container">
+    <h1>♠ ♥ Black Jack ♦ ♣</h1>
+
+    <h2>
+      <img src="/static/luigi_dealer.gif" alt="Luigi Dealer" class="dealer-avatar">
+      Dealer
+    </h2>
+    <div id="dealer"></div>
+    <div id="end-message"></div>
+
+    <h2>Giocatori</h2>
+    <div id="players"></div>
+
+    <div>
+      <button id="hit-btn" onclick="hit()">HIT</button>
+      <button id="stand-btn" onclick="stand()">STAND</button>
+    </div>
+  </div>
+
+  <!-- Audio elements -->
+  <audio id="sound-card" src="/static/sounds/card_deal.mp3"></audio>
+  <audio id="bg-music" src="/static/sounds/background_music.mp3" loop></audio>
+
+  <script>
+    const name = localStorage.getItem("playerName");
+    if (!name) {
+      alert("Nome non trovato! Torna alla home.");
+      window.location.href = "/";
+    }
+
+    const ws = new WebSocket((window.location.protocol === "https:" ? "wss://" : "ws://") + window.location.host + "/ws");
+
+    const soundCard = document.getElementById("sound-card");
+    const bgMusic = document.getElementById("bg-music");
+
+    function startBackgroundMusic() {
+      bgMusic.volume = 0.15;
+      bgMusic.play().catch(() => {});
+    }
+
+    function playCardSound() {
+      soundCard.currentTime = 0;
+      soundCard.play().catch(() => {});
+    }
+
+    const resultMap = {
+      "blackjack": "👑 BLACKJACK! VITTORIA IMMEDIATA",
+      "win": "✅ VITTORIA!",
+      "tie": "🤝 PAREGGIO",
+      "lose": "❌ SCONFITTA"
+    };
+
+    let previousState = null;
+
+    ws.onopen = () => {
+      ws.send(name);
+      document.body.addEventListener('click', startBackgroundMusic, { once: true });
+      document.body.addEventListener('keydown', startBackgroundMusic, { once: true });
+    };
+
+    ws.onmessage = (msg) => {
+      const data = JSON.parse(msg.data);
+
+      if (previousState) {
+        data.players.forEach((p, i) => {
+          if (previousState.players[i] && p.hand.length > previousState.players[i].hand.length) {
+            playCardSound();
+          }
+        });
+        if (data.dealer.hand.length > previousState.dealer.hand.length) {
+          playCardSound();
+        }
+        if (data.finished && !previousState.finished && data.dealer.hand.length >= 2) {
+          playCardSound();
+        }
+      }
+
+      const endMsg = document.getElementById("end-message");
+      endMsg.innerHTML = data.finished ? "<strong>Partita terminata! Nuova mano tra 5 secondi...</strong>" : "";
+
+      function createCard(cardStr, hidden = false, isNew = false, flip = false) {
+        const classes = `card ${hidden ? 'back' : (cardStr.slice(-1) === '♥' || cardStr.slice(-1) === '♦' ? 'red' : 'black')} ${isNew ? 'new' : ''} ${flip ? 'flip' : ''}`;
+        if (hidden) return `<div class="${classes}">?</div>`;
+        const suit = cardStr.slice(-1);
+        const value = cardStr.slice(0, -1);
+        return `<div class="${classes}">${value}<br>${suit}</div>`;
+      }
+
+      let dealerHTML = "";
+      if (data.dealer.hand.length > 0) {
+        dealerHTML += createCard(data.dealer.hand[0]);
+        if (!data.finished && data.dealer.hand.length >= 2) {
+          dealerHTML += createCard(null, true);
+        } else if (data.finished) {
+          const wasHidden = previousState && !previousState.finished;
+          for (let i = 1; i < data.dealer.hand.length; i++) {
+            dealerHTML += createCard(data.dealer.hand[i], false, false, wasHidden && i === 1);
+          }
+          dealerHTML += ` <strong>(${data.dealer.score})</strong>`;
+        }
+      }
+      document.getElementById("dealer").innerHTML = dealerHTML;
+
+      let playersHTML = "";
+      data.players.forEach((p, i) => {
+        const prevP = previousState ? previousState.players[i] : null;
+        const isTurn = i === data.turn && !data.finished;
+        const turnText = isTurn ? ' <span class="turn-indicator">← IL TUO TURNO!</span>' : '';
+        let handHTML = "";
+        p.hand.forEach((c, idx) => {
+          const isNew = prevP && idx >= prevP.hand.length;
+          handHTML += createCard(c, false, isNew);
+        });
+
+        let statusHTML = !data.finished ? (
+          p.score === 21 ? " 🌟 21 PERFETTO!" :
+          p.bust ? " ❌ Sballato!" :
+          p.stand ? " 🌟 Stand" : ""
+        ) : "";
+
+        let resultHTML = data.finished && data.results[p.name] ?
+          `<br><span style="font-size: 22px; font-weight: bold;">${resultMap[data.results[p.name]]}</span>` : "";
+
+        playersHTML += `<p><b>${p.name}</b>${turnText}: ${handHTML} <strong>(${p.score})</strong>${statusHTML}${resultHTML}</p>`;
+      });
+      document.getElementById("players").innerHTML = playersHTML;
+
+      const myIndex = data.players.findIndex(p => p.name === name);
+      const myPlayer = data.players[myIndex];
+      const isMyTurn = myIndex === data.turn && !data.finished;
+
+      document.getElementById("hit-btn").disabled = !isMyTurn || data.finished || (myPlayer?.bust || myPlayer?.stand || myPlayer?.score >= 21);
+      document.getElementById("stand-btn").disabled = !isMyTurn || data.finished || (myPlayer?.stand || myPlayer?.bust || myPlayer?.score >= 21);
+
+      previousState = JSON.parse(JSON.stringify(data));
+    };
+
+    function hit() { ws.send("hit"); }
+    function stand() { ws.send("stand"); }
+
+    ws.onclose = () => alert("Connessione persa. Ricarica la pagina.");
+  </script>
+</body>
+</html>
